@@ -389,7 +389,9 @@ def draw_channel_chart(canvas, width, height, aps, band, s=1, low=None, high=Non
     for rank, ap, color, cx, peak, half in shapes:
         if cx < left or cx > right:              #zoomed in and this one is off to the side
             continue
-        name = "hidden" if ap["ssid"] == "<hidden>" else short_name(ap["ssid"], name_limit)
+        if ap["ssid"] == "<hidden>":             #hidden networks still get an arch, just no name
+            continue
+        name = short_name(ap["ssid"], name_limit)
         text_width = len(name) * 7.5 * s + 6 * s   #about 7.5 pixels a letter, plus a gap
         label_x = max(left + text_width / 2, min(right - text_width / 2, cx))
         spot = None
