@@ -512,7 +512,7 @@ class FlukeApp(HistoryScreens, WifiScreens):
             holder.itemconfig(window, width=max(1, width - r))
             holder.delete("shape")
             round_rect(holder, drop, drop, width + drop, height + drop, r, fill=SHADOW, tags="shape")
-            round_rect(holder, 0, 0, width, height, r, fill=color, tags="shape")
+            round_rect(holder, 0, 0, width, height, r, fill=box.cget("bg"), tags=("shape", "face"))
             holder.tag_lower("shape")
         box.bind("<Configure>", fit, add="+")
         holder.bind("<Configure>", fit)

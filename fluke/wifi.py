@@ -10,7 +10,7 @@ import tkinter as tk
 from datetime import datetime
 
 from .config import WIFI_INTERFACE, BG, CARD_BG, BAR_BG, ACCENT, TEXT, MUTED, GOOD, OK, BAD, logger, px
-from .graph import MetricsGraph, ChannelGraph, band_aps, ap_color, best_channel
+from .graph import MetricsGraph, ChannelGraph, band_aps, ap_color, best_channel, blend
 from .speed import get_ip, route_interface, run_ping_test, run_bandwidth_test, speed_test_lock
 
 
@@ -262,6 +262,7 @@ class WifiScreens:
     # list of nearby networks, strongest first
     def build_wifi_ui(self):
         self.wifi_scanning = False
+        self.pressed_row = None          # the network row under your finger, see row_pressed
         self.wifi_frame = tk.Frame(self.container, bg=BG)
         self.make_switcher(self.wifi_frame, self.wifi_tabs(), "Networks")
 
@@ -439,7 +440,41 @@ class WifiScreens:
             parts[2].pack(side=tk.RIGHT, padx=px(8))
             parts[1].pack(side=tk.LEFT, fill=tk.X, expand=True)
             for widget in [row] + parts:
-                widget.bind("<ButtonRelease-1>", lambda event, a=ap: self.show_ap_info(a))
+                widget.bind("<ButtonPress-1>", lambda event, r=row: self.row_pressed(r))
+                widget.bind("<B1-Motion>", self.row_moved)
+                widget.bind("<ButtonRelease-1>", lambda event, a=ap: self.row_released(a))
+
+    # press a network: its row lights up so you can see which one you're about to open.
+    # slide off it (or scroll) and it goes back to normal, and letting go does nothing
+    def row_pressed(self, row):
+        self.pressed_row = row
+        self.light_up_row(row, True)
+
+    def row_moved(self, event):
+        row = self.pressed_row
+        if row is None:
+            return
+        under = self.root.winfo_containing(event.x_root, event.y_root)
+        on_row = under is not None and (under == row or under == row.master or under.master == row)
+        if self.drag_moved or not on_row:
+            self.light_up_row(row, False)
+            self.pressed_row = None
+
+    def row_released(self, ap):
+        row = self.pressed_row
+        self.pressed_row = None
+        if row is None:
+            return
+        self.light_up_row(row, False)
+        self.show_ap_info(ap)
+
+    # the row and everything in it get a light blue (or back to the card colour)
+    def light_up_row(self, row, on):
+        color = blend(ACCENT, CARD_BG, 0.75) if on else CARD_BG
+        row.config(bg=color)
+        for child in row.winfo_children():
+            child.config(bg=color)
+        row.master.itemconfig("face", fill=color)
 
     # ignore the tap if the finger was dragging, otherwise scrolling
     # would open whatever row you started on
