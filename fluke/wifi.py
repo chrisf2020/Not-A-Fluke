@@ -152,7 +152,24 @@ def scan_wifi():
 
     access_points = parse_iw_scan(output)
     access_points.sort(key=lambda ap: ap["signal"], reverse=True)
+    number_duplicates(access_points)
     return access_points
+
+
+# lots of access points share a name (a school has many "Guest" ones), so give each a number:
+# "Guest (1)" is the strongest, "Guest (2)" the next. A name used once stays as it is.
+# The numbered name goes in ap["name"], ap["ssid"] stays the real one
+def number_duplicates(access_points):
+    totals = {}
+    for ap in access_points:
+        totals[ap["ssid"]] = totals.get(ap["ssid"], 0) + 1
+    counts = {}
+    for ap in access_points:
+        ssid = ap["ssid"]
+        ap["name"] = ssid
+        if totals[ssid] > 1 and ssid != "<hidden>":
+            counts[ssid] = counts.get(ssid, 0) + 1
+            ap["name"] = f"{ssid} ({counts[ssid]})"
 
 
 # the last scan the radio already has, instant (no new scan). Used for the PDF
@@ -162,7 +179,24 @@ def cached_wifi():
     result = subprocess.run(["iw", "dev", WIFI_INTERFACE, "scan", "dump"], capture_output=True, text=True, timeout=10)
     access_points = parse_iw_scan(result.stdout)
     access_points.sort(key=lambda ap: ap["signal"], reverse=True)
+    number_duplicates(access_points)
     return access_points
+
+
+# lots of access points share a name (a school has many "Guest" ones), so give each a number:
+# "Guest (1)" is the strongest, "Guest (2)" the next. A name used once stays as it is.
+# The numbered name goes in ap["name"], ap["ssid"] stays the real one
+def number_duplicates(access_points):
+    totals = {}
+    for ap in access_points:
+        totals[ap["ssid"]] = totals.get(ap["ssid"], 0) + 1
+    counts = {}
+    for ap in access_points:
+        ssid = ap["ssid"]
+        ap["name"] = ssid
+        if totals[ssid] > 1 and ssid != "<hidden>":
+            counts[ssid] = counts.get(ssid, 0) + 1
+            ap["name"] = f"{ssid} ({counts[ssid]})"
 
 
 # which network the Pi's wifi is on and how strong
@@ -236,7 +270,7 @@ def estimate_distance(dbm, freq):
 def ap_detail_rows(ap):
     security = "Open (no password)" if ap["security"] == "OPEN" else f"Locked ({ap['security']})"
     rows = [
-        ("Name", ap["ssid"]),
+        ("Name", ap.get("name", ap["ssid"])),
         ("Signal", f"{SIGNAL_WORDS[signal_level(ap['signal'])]} ({ap['signal']} dBm)"),
         ("Distance", f"{estimate_distance(ap['signal'], ap['freq'])} (rough)"),
         ("Band", f"{band_name(ap['freq'])}, channel {ap['channel']}"),
@@ -368,7 +402,7 @@ class WifiScreens:
                 continue
             if spot == most:
                 break
-            label = tk.Label(self.channel_legend, text=f"● {ap['ssid']}", font=("Helvetica", 10, "bold"),
+            label = tk.Label(self.channel_legend, text=f"● {ap.get('name', ap['ssid'])}", font=("Helvetica", 10, "bold"),
                              bg=BG, fg=ap_color(rank), anchor="w")
             label.grid(row=spot // columns, column=spot % columns, sticky="ew", padx=px(4))
             label.bind("<ButtonPress-1>", lambda event, w=label: self.row_pressed(w))
@@ -437,7 +471,7 @@ class WifiScreens:
 
         for ap in access_points:
             row = self.rounded_box(self.wifi_rows, padx=px(8), pady=px(2), radius=px(22))
-            name = ap["ssid"] + ("  (Pi)" if ap["connected"] else "")
+            name = ap.get("name", ap["ssid"]) + ("  (Pi)" if ap["connected"] else "")
             lock = "open" if ap["security"] == "OPEN" else "locked"
             parts = [
                 tk.Label(row, text=signal_bars(ap["signal"]), font=("DejaVu Sans Mono", 12, "bold"),
@@ -508,7 +542,7 @@ class WifiScreens:
     def fill_ap_info(self, ap, color=ACCENT):
         for child in self.ap_card.winfo_children():
             child.destroy()
-        card = self.make_card(self.ap_card, ap["ssid"], color)
+        card = self.make_card(self.ap_card, ap.get("name", ap["ssid"]), color)
         for label, value in ap_detail_rows(ap)[1:]:
             self.make_row(card, label, value)
         tk.Frame(card, bg=CARD_BG, height=px(6)).pack()
