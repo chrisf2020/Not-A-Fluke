@@ -360,13 +360,22 @@ class WifiScreens:
         for child in self.channel_legend.winfo_children():
             child.destroy()
         columns = 2 if self.portrait else 3
-        shown = band_aps(self.wifi_aps, self.channel_band)[:14 if self.portrait else 9]
-        for rank, ap in enumerate(shown):
-            name = "hidden" if ap["ssid"] == "<hidden>" else ap["ssid"]
-            label = tk.Label(self.channel_legend, text=f"● {name}", font=("Helvetica", 10, "bold"),
+        most = 14 if self.portrait else 9
+        spot = 0
+        # rank keeps each name the same colour as its arch. Hidden networks are left out of the list
+        for rank, ap in enumerate(band_aps(self.wifi_aps, self.channel_band)):
+            if ap["ssid"] == "<hidden>":
+                continue
+            if spot == most:
+                break
+            label = tk.Label(self.channel_legend, text=f"● {ap['ssid']}", font=("Helvetica", 10, "bold"),
                              bg=BG, fg=ap_color(rank), anchor="w")
-            label.grid(row=rank // columns, column=rank % columns, sticky="ew", padx=px(4))
-            label.bind("<ButtonRelease-1>", lambda event, a=ap, r=rank: self.show_ap_from_channels(a, ap_color(r)))
+            label.grid(row=spot // columns, column=spot % columns, sticky="ew", padx=px(4))
+            label.bind("<ButtonPress-1>", lambda event, w=label: self.row_pressed(w))
+            label.bind("<B1-Motion>", self.row_moved)
+            label.bind("<ButtonRelease-1>", lambda event, a=ap, r=rank:
+                       self.row_released(lambda: self.show_ap_from_channels(a, ap_color(r))))
+            spot = spot + 1
         for column in range(columns):
             self.channel_legend.columnconfigure(column, weight=1, uniform="legend")
 
@@ -442,10 +451,11 @@ class WifiScreens:
             for widget in [row] + parts:
                 widget.bind("<ButtonPress-1>", lambda event, r=row: self.row_pressed(r))
                 widget.bind("<B1-Motion>", self.row_moved)
-                widget.bind("<ButtonRelease-1>", lambda event, a=ap: self.row_released(a))
+                widget.bind("<ButtonRelease-1>", lambda event, a=ap: self.row_released(lambda: self.show_ap_info(a)))
 
-    # press a network: its row lights up so you can see which one you're about to open.
-    # slide off it (or scroll) and it goes back to normal, and letting go does nothing
+    # press a network (in the list, or a name under the channel graph): it lights up so you can see
+    # which one you're about to open. Slide off it (or scroll) and it goes back to normal, and
+    # letting go does nothing
     def row_pressed(self, row):
         self.pressed_row = row
         self.light_up_row(row, True)
@@ -455,26 +465,32 @@ class WifiScreens:
         if row is None:
             return
         under = self.root.winfo_containing(event.x_root, event.y_root)
-        on_row = under is not None and (under == row or under == row.master or under.master == row)
+        on_row = under is not None and (under == row or under.master == row)
+        # the rounded edge around a list row counts as the row too
+        if isinstance(row.master, tk.Canvas) and under == row.master:
+            on_row = True
         if self.drag_moved or not on_row:
             self.light_up_row(row, False)
             self.pressed_row = None
 
-    def row_released(self, ap):
+    # open_it = what to show when the finger lifts on the same network it pressed
+    def row_released(self, open_it):
         row = self.pressed_row
         self.pressed_row = None
         if row is None:
             return
         self.light_up_row(row, False)
-        self.show_ap_info(ap)
+        open_it()
 
-    # the row and everything in it get a light blue (or back to the card colour)
+    # the row and everything in it get a light blue (or back to normal)
     def light_up_row(self, row, on):
-        color = blend(ACCENT, CARD_BG, 0.75) if on else CARD_BG
+        normal = BG if row.master == self.channel_legend else CARD_BG
+        color = blend(ACCENT, normal, 0.75) if on else normal
         row.config(bg=color)
         for child in row.winfo_children():
             child.config(bg=color)
-        row.master.itemconfig("face", fill=color)
+        if isinstance(row.master, tk.Canvas):
+            row.master.itemconfig("face", fill=color)
 
     # ignore the tap if the finger was dragging, otherwise scrolling
     # would open whatever row you started on
