@@ -316,6 +316,14 @@ def short_name(ssid, limit=12):
     return ssid if len(ssid) <= limit else ssid[:limit - 1] + "…"
 
 
+# True if a name at (x, y) would cover one already drawn. placed = [(x, y, width), ...]
+def label_overlaps(placed, x, y, width, line_height):
+    for other_x, other_y, other_width in placed:
+        if abs(other_x - x) < (width + other_width) / 2 and abs(other_y - y) < line_height:
+            return True
+    return False
+
+
 # Wi-Fi Analyzer style chart: one filled arch per AP, centred on its channel and as wide as
 # its channel width, height is the signal strength. aps come from scan_wifi() in wifi.py.
 # s = how much bigger to draw (1 = small screen), low / high = MHz shown (zoomed in), names
@@ -374,7 +382,8 @@ def draw_channel_chart(canvas, width, height, aps, band, s=1, low=None, high=Non
         canvas.create_line(*clip_x(arch_points(cx, peak, half, bottom), left, right), fill=color,
                            width=3 if ap["connected"] else 2, tags=("ap%d" % rank,))
 
-    #names above the peaks, nudged up when two would sit on top of each other
+    #names above the peaks, strongest first. A name can move up a couple of lines to get out of the way,
+    #but if it would still cover another name it's left off (zoom in, or tap the arch, to see it)
     placed = []
     line_height = 14 * s
     for rank, ap, color, cx, peak, half in shapes:
@@ -383,18 +392,17 @@ def draw_channel_chart(canvas, width, height, aps, band, s=1, low=None, high=Non
         name = "hidden" if ap["ssid"] == "<hidden>" else short_name(ap["ssid"], name_limit)
         text_width = len(name) * 7.5 * s + 6 * s   #about 7.5 pixels a letter, plus a gap
         label_x = max(left + text_width / 2, min(right - text_width / 2, cx))
-        label_y = peak - 2 * s
-        moved = True
-        while moved:
-            moved = False
-            for other_x, other_y, other_width in placed:
-                if abs(other_x - label_x) < (text_width + other_width) / 2 and abs(other_y - label_y) < line_height:
-                    label_y = other_y - line_height
-                    moved = True
-        if label_y < top + line_height:          #no room above, put it inside the arch
-            label_y = peak + line_height
-        placed.append((label_x, label_y, text_width))
-        canvas.create_text(label_x, label_y, text=name, anchor="s", fill=color, tags=("ap%d" % rank,),
+        spot = None
+        #above the peak, a line or two higher, or just inside the arch when it reaches the top
+        for label_y in (peak - 2 * s, peak - 2 * s - line_height, peak - 2 * s - 2 * line_height,
+                        peak + line_height):
+            if label_y >= top + line_height and not label_overlaps(placed, label_x, label_y, text_width, line_height):
+                spot = label_y
+                break
+        if spot is None:
+            continue
+        placed.append((label_x, spot, text_width))
+        canvas.create_text(label_x, spot, text=name, anchor="s", fill=color, tags=("ap%d" % rank,),
                            font=("Helvetica", 9, "bold"))
     return in_band
 
@@ -411,6 +419,7 @@ class ChannelGraph:
         self.middle = None                       #MHz in the middle of the chart when zoomed in
         self.press_x = 0
         self.dragged = False
+        self.redraw_waiting = False
         self.canvas = tk.Canvas(parent, bg=CARD_BG, highlightthickness=0)
         self.canvas.bind("<Configure>", lambda event: self.draw())
         self.canvas.bind("<ButtonPress-1>", self.pressed)
@@ -465,9 +474,17 @@ class ChannelGraph:
         if self.zoom == 1 or (not self.dragged and abs(event.x - self.press_x) < px(10)):
             return
         self.dragged = True
-        low, high = self.view()
-        self.middle -= (event.x - self.press_x) / self.canvas.winfo_width() * (high - low)
+        # one swipe across the chart moves across the whole band, however far you're zoomed in
+        band_low, band_high = BAND_AXES[self.band][:2]
+        self.middle -= (event.x - self.press_x) / self.canvas.winfo_width() * (band_high - band_low)
         self.press_x = event.x
+        # redrawing is slow on the Pi, so redraw at most every 40 ms instead of on every finger move
+        if not self.redraw_waiting:
+            self.redraw_waiting = True
+            self.canvas.after(40, self.redraw_after_drag)
+
+    def redraw_after_drag(self):
+        self.redraw_waiting = False
         self.draw()
 
     # a tap (not a drag) on an AP opens its details
