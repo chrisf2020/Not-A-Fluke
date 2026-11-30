@@ -3,6 +3,8 @@
 
 import os
 import re
+import json
+import urllib.request
 import time
 import threading
 import contextlib
@@ -169,6 +171,26 @@ def run_ping_test(results, interface=INTERFACE, on_line=None):
         logger.exception("ping test failed")
 
 
+# speedtest-cli's own server list is out of date and can be hundreds of miles off
+# (a Pi in PA got servers in Kentucky). speedtest.net's newer list has the closest ones
+SERVER_LIST_URL = "https://www.speedtest.net/api/js/servers?engine=js&limit=5&https_functional=true"
+
+
+# the closest servers, or None if the list can't be fetched (then speedtest-cli picks)
+def nearby_servers():
+    try:
+        # same user agent speedtest-cli sends (the site turns away Python's default one)
+        request = urllib.request.Request(SERVER_LIST_URL, headers={"User-Agent": speedtest.build_user_agent()})
+        with urllib.request.urlopen(request, timeout=10) as reply:
+            servers = json.load(reply)
+    except Exception as err:
+        logger.warning("couldn't get the nearby server list (%s)", err)
+        return None
+    if len(servers) == 0:
+        return None
+    return servers
+
+
 # download + upload through one port, returns the speed curves (empty if it failed)
 def run_bandwidth_test(results, interface=INTERFACE, on_status=lambda text: None):
     with speed_test_lock:
@@ -184,7 +206,8 @@ def run_bandwidth_test(results, interface=INTERFACE, on_status=lambda text: None
             client = st.config.get("client", {})
             results["public_ip"] = client.get("ip", "--")
             results["isp"] = client.get("isp", "--")
-            best = st.get_best_server()
+            # lowest ping out of the closest servers
+            best = st.get_best_server(nearby_servers())
             results["speed_server"] = f"{best.get('sponsor', '?')} ({best.get('name', '?')})"
             on_status(f"Testing with {results['speed_server']}")
 
